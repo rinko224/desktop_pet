@@ -1,0 +1,16 @@
+com\desktoppet\backend\config\CorsConfig$1.class
+com\desktoppet\backend\controller\ChatController.class
+com\desktoppet\backend\controller\ConfigController.class
+com\desktoppet\backend\service\MemoryRepository.class
+com\desktoppet\backend\service\ChatService.class
+com\desktoppet\backend\service\MemoryRepository$ChatMessage.class
+com\desktoppet\backend\config\CorsConfig.class
+com\desktoppet\backend\controller\Live2DController.class
+com\desktoppet\backend\dto\ChatRequest.class
+com\desktoppet\backend\dto\ChatStreamChunk.class
+com\desktoppet\backend\service\Live2DService.class
+com\desktoppet\backend\service\MemoryService.class
+com\desktoppet\backend\DesktopPetBackendApplication.class
+com\desktoppet\backend\service\ConfigService.class
+com\desktoppet\backend\service\MemoryRepository$MemoryEntry.class
+com\desktoppet\backend\service\EmbeddingService.class

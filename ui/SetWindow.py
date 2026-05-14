@@ -1,6 +1,6 @@
 from PySide2.QtWidgets import (
     QWidget, QFileDialog, QVBoxLayout, QHBoxLayout,
-    QFormLayout, QScrollArea, QSizePolicy
+    QFormLayout, QScrollArea, QSizePolicy, QMessageBox
 )
 from PySide2.QtGui import QIcon
 from PySide2.QtCore import Qt, Signal
@@ -10,7 +10,7 @@ from qfluentwidgets import (
     SubtitleLabel, StrongBodyLabel, BodyLabel,
     SmoothScrollArea
 )
-from bestdori_ext import Character
+from core.config import config
 
 
 class SetWindow(QWidget):
@@ -20,6 +20,10 @@ class SetWindow(QWidget):
     # mode: 0=手动选择, 1=指定角色随机衣服, 2=全部随机
     # character_id: 仅在 mode=1 时有效
     modeChanged = Signal(int, int)
+
+    # Live2D 相关信号
+    live2dModelChanged = Signal(str)   # 用户导入了新的 Live2D 模型目录
+    renderModeChanged = Signal(str)    # 用户切换了渲染模式 ("livesd" / "live2d")
 
     # 模式: 0=手动选择, 1=指定角色随机衣服, 2=全部随机
     MODE_MANUAL = 0
@@ -187,6 +191,72 @@ class SetWindow(QWidget):
         scale_layout.addWidget(self.scale_label)
 
         layout.addWidget(card_scale)
+
+        # ========== Live2D 渲染模式卡片 ==========
+        card_render = CardWidget()
+        card_render.setBorderRadius(10)
+        render_layout = QVBoxLayout(card_render)
+        render_layout.setSpacing(12)
+        render_layout.setContentsMargins(16, 16, 16, 16)
+
+        render_layout.addWidget(StrongBodyLabel("渲染模式"))
+        render_layout.addWidget(BodyLabel("选择桌宠形象的渲染方式"))
+
+        render_mode_layout = QHBoxLayout()
+        render_mode_layout.setSpacing(16)
+        self.radio_livesd = RadioButton("LiveSD（静态立绘）")
+        self.radio_live2d = RadioButton("Live2D（动态模型）")
+
+        # 根据配置设置默认选中
+        current_render = config.user_config.get("render_mode", "livesd")
+        if current_render == "live2d":
+            self.radio_live2d.setChecked(True)
+        else:
+            self.radio_livesd.setChecked(True)
+
+        self.radio_livesd.toggled.connect(
+            lambda checked: self.on_render_mode_toggled("livesd") if checked else None
+        )
+        self.radio_live2d.toggled.connect(
+            lambda checked: self.on_render_mode_toggled("live2d") if checked else None
+        )
+
+        render_mode_layout.addWidget(self.radio_livesd)
+        render_mode_layout.addWidget(self.radio_live2d)
+        render_layout.addLayout(render_mode_layout)
+
+        layout.addWidget(card_render)
+
+        # ========== Live2D 模型导入卡片 ==========
+        card_live2d = CardWidget()
+        card_live2d.setBorderRadius(10)
+        live2d_layout = QVBoxLayout(card_live2d)
+        live2d_layout.setSpacing(12)
+        live2d_layout.setContentsMargins(16, 16, 16, 16)
+
+        live2d_layout.addWidget(StrongBodyLabel("Live2D 模型"))
+        live2d_layout.addWidget(BodyLabel(
+            "导入包含 .model3.json 或 .model.json 的模型文件夹"
+        ))
+
+        # 当前模型路径显示
+        saved_path = config.user_config.get("live2d_model_path", "")
+        self.live2d_path_label = BodyLabel(
+            f"当前模型: {saved_path}" if saved_path else "当前模型: 未导入"
+        )
+        self.live2d_path_label.setStyleSheet("color: #888; font-size: 12px;")
+        self.live2d_path_label.setWordWrap(True)
+        live2d_layout.addWidget(self.live2d_path_label)
+
+        btn_layout = QHBoxLayout()
+        self.btn_import_live2d = PrimaryPushButton("选择模型文件夹")
+        self.btn_import_live2d.clicked.connect(self.import_live2d_model)
+        btn_layout.addWidget(self.btn_import_live2d)
+        btn_layout.addStretch()
+        live2d_layout.addLayout(btn_layout)
+
+        layout.addWidget(card_live2d)
+
         layout.addStretch()
 
         scroll.setWidget(container)
@@ -241,8 +311,50 @@ class SetWindow(QWidget):
     def costume_init(self):
         self.costume_choose.blockSignals(True)
         self.costume_choose.clear()
-        character: Character.Character = Character.Character(self.character_id)
-        costume_list = character.get_costume_list()
+        costume_list = [k for k, v in config.costume_config.items() if v.get("characterId") == self.character_id]
         self.costume_choose.addItems(costume_list)
         self.costume_choose.setCurrentIndex(0)
         self.costume_choose.blockSignals(False)
+
+    # ========================
+    # Live2D 相关方法
+    # ========================
+
+    def on_render_mode_toggled(self, mode):
+        """渲染模式切换"""
+        self.renderModeChanged.emit(mode)
+
+    def import_live2d_model(self):
+        """打开文件夹选择对话框，导入 Live2D 模型"""
+        from core.Live2D.Live2DManager import Live2DManager
+
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            "选择 Live2D 模型文件夹",
+            "",
+            QFileDialog.ShowDirsOnly
+        )
+        if not folder:
+            return
+
+        # 验证目录是否包含有效的 Live2D 模型
+        is_valid, model_name, model_ver = Live2DManager.validate_model_dir(folder)
+        if not is_valid:
+            QMessageBox.warning(
+                self,
+                "无效的模型目录",
+                "所选文件夹中未找到 Live2D 模型文件\n"
+                "(.model3.json 或 .model.json)\n\n"
+                "请选择包含模型配置文件的文件夹。"
+            )
+            return
+
+        # 更新路径显示
+        self.live2d_path_label.setText(f"当前模型: {folder}")
+        print(f"[info] 导入 Live2D 模型: {model_name} ({model_ver}) @ {folder}")
+
+        # 自动切换到 Live2D 模式
+        self.radio_live2d.setChecked(True)
+
+        # 发送信号
+        self.live2dModelChanged.emit(folder)

@@ -6,6 +6,7 @@ class ChatWorker(QThread):
     next_text_chunk = Signal(str)
     finished = Signal(str)
     emotion = Signal(str)
+    error = Signal(str)
 
     def __init__(self, Chatcore: ChatCore, message_history):
         super().__init__()
@@ -13,9 +14,15 @@ class ChatWorker(QThread):
         self.message_history = message_history
 
     def run(self):
-        full_response = ""
-        for chunk in self.chatcore.get_response(self.message_history):
-            full_response += chunk
-            self.next_text_chunk.emit(chunk)
-        self.finished.emit(full_response)
-        self.emotion.emit(self.chatcore.emotion)
+        try:
+            full_response = self.chatcore.get_response_sync(self.message_history)
+            for char in full_response:
+                self.next_text_chunk.emit(char)
+                QThread.msleep(30)
+            self.finished.emit(full_response)
+            self.emotion.emit(self.chatcore.emotion)
+        except Exception as e:
+            import traceback
+            err_msg = f"[ChatWorker错误] {str(e)}\n{traceback.format_exc()}"
+            print(err_msg)
+            self.error.emit(str(e))

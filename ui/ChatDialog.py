@@ -269,6 +269,7 @@ class ChatDialog(QDialog):
         self.worker.emotion.connect(self.on_emotion)
         self.worker.next_text_chunk.connect(self.append_ai_response)
         self.worker.finished.connect(self.on_chat_finished)
+        self.worker.error.connect(self.on_chat_error)
         self.worker.start()
 
     def add_message(self, text, is_user: bool) -> ChatBubble:
@@ -307,6 +308,11 @@ class ChatDialog(QDialog):
 
     def on_chat_finished(self, full_response):
         self.message_history.append({"role": "assistant", "content": full_response})
+        self.send_btn.setEnabled(True)
+
+    def on_chat_error(self, error_msg):
+        if self.ai_label:
+            self.ai_label.setText(self.ai_label.text() + f"\n[错误: {error_msg}]")
         self.send_btn.setEnabled(True)
 
     def on_emotion(self, emotion):

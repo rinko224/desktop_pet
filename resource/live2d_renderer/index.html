@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <style>
+        * { margin: 0; padding: 0; }
+        html, body {
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: transparent;
+        }
+        canvas {
+            display: block;
+            background: transparent;
+        }
+        #error-msg {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: #ff6666;
+            font-family: "Microsoft YaHei", sans-serif;
+            font-size: 13px;
+            text-align: center;
+            display: none;
+            background: rgba(0,0,0,0.7);
+            padding: 12px 20px;
+            border-radius: 8px;
+            max-width: 80%;
+        }
+        #loading {
+            position: absolute;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            color: #aaa;
+            font-family: "Microsoft YaHei", sans-serif;
+            font-size: 13px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+    <div id="error-msg"></div>
+    <div id="loading">加载模型中...</div>
+
+    <!-- Cubism 4 Core SDK -->
+    <script src="https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js"></script>
+    <!-- Cubism 2 Core SDK -->
+    <script src="https://cdn.jsdelivr.net/gh/dylanNew/live2d/webgl/Live2D/lib/live2d.min.js"></script>
+    <!-- Pixi.js v6 -->
+    <script src="https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js"></script>
+    <!-- pixi-live2d-display (Full build for both Cubism 2 and 4) -->
+    <script src="https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/index.min.js"></script>
+
+    <script>
+        let app = null;
+        let currentModel = null;
+
+        function init() {
+            app = new PIXI.Application({
+                view: document.getElementById('canvas'),
+                autoStart: true,
+                backgroundAlpha: 0,
+                resizeTo: window,
+                antialias: true
+            });
+        }
+
+        /**
+         * 加载 Live2D 模型 (由 Python 端通过 runJavaScript 调用)
+         * @param {string} url - 模型 JSON 文件的 URL (http://127.0.0.1:port/xxx.model3.json)
+         */
+        async function loadModel(url) {
+            var errEl = document.getElementById('error-msg');
+            var loadEl = document.getElementById('loading');
+            errEl.style.display = 'none';
+            loadEl.style.display = 'block';
+
+            try {
+                // 移除旧模型
+                if (currentModel) {
+                    app.stage.removeChild(currentModel);
+                    currentModel.destroy();
+                    currentModel = null;
+                }
+
+                var model = await PIXI.live2d.Live2DModel.from(url, {
+                    autoInteract: false
+                });
+
+                currentModel = model;
+                app.stage.addChild(model);
+
+                // 设置锚点到中心
+                model.anchor.set(0.5, 0.5);
+
+                // 适配窗口大小
+                fitModel();
+
+                // 鼠标追踪（眼球跟随）
+                document.addEventListener('mousemove', function(e) {
+                    if (currentModel) {
+                        currentModel.focus(e.clientX, e.clientY);
+                    }
+                });
+
+                // 点击交互 - 触发随机动作
+                model.on('hit', function(hitAreas) {
+                    if (hitAreas.includes('Body') || hitAreas.includes('body')) {
+                        model.motion('tap_body');
+                    }
+                    if (hitAreas.includes('Head') || hitAreas.includes('head')) {
+                        model.expression();
+                    }
+                });
+
+                loadEl.style.display = 'none';
+                console.log('[live2d] Model loaded: ' + url);
+            } catch (error) {
+                loadEl.style.display = 'none';
+                errEl.textContent = '模型加载失败: ' + error.message;
+                errEl.style.display = 'block';
+                console.error('[live2d] Load failed:', error);
+            }
+        }
+
+        /** 将模型缩放并居中到窗口 */
+        function fitModel() {
+            if (!currentModel || !app) return;
+
+            // 先重置缩放为1，以获取原始物理尺寸
+            currentModel.scale.set(1);
+
+            var scaleX = window.innerWidth / currentModel.width;
+            var scaleY = window.innerHeight / currentModel.height;
+            var scale = Math.min(scaleX, scaleY) * 0.85;
+
+            currentModel.scale.set(scale);
+            currentModel.x = window.innerWidth / 2;
+            currentModel.y = window.innerHeight / 2;
+        }
+
+        /** 手动设置模型缩放 */
+        function setModelScale(ratio) {
+            if (!currentModel) return;
+            var baseScaleX = window.innerWidth / currentModel.internalModel.originalWidth;
+            var baseScaleY = window.innerHeight / currentModel.internalModel.originalHeight;
+            var base = Math.min(baseScaleX, baseScaleY) * 0.85;
+            currentModel.scale.set(base * ratio);
+            currentModel.x = window.innerWidth / 2;
+            currentModel.y = window.innerHeight / 2;
+        }
+
+        /** 触发指定动作 */
+        function playMotion(group, index) {
+            if (currentModel) {
+                currentModel.motion(group, index);
+            }
+        }
+
+        /** 触发随机表情 */
+        function playExpression(index) {
+            if (currentModel) {
+                if (index !== undefined) {
+                    currentModel.expression(index);
+                } else {
+                    currentModel.expression();
+                }
+            }
+        }
+
+        window.addEventListener('resize', fitModel);
+        window.addEventListener('DOMContentLoaded', init);
+    </script>
+</body>
+</html>
