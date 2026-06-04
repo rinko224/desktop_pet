@@ -10,6 +10,7 @@ class ChatCore:
     def __init__(self):
         self.emotion = "neutral"
         self.session_id = str(uuid.uuid4())
+        self.message_history = []
 
     def get_response_sync(self, message_history):
         url = f"{BACKEND_URL}/api/chat"

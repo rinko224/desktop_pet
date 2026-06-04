@@ -44,14 +44,14 @@
     <div id="error-msg"></div>
     <div id="loading">加载模型中...</div>
 
-    <!-- Cubism 4 Core SDK -->
-    <script src="https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js"></script>
-    <!-- Cubism 2 Core SDK -->
-    <script src="https://cdn.jsdelivr.net/gh/dylanNew/live2d/webgl/Live2D/lib/live2d.min.js"></script>
-    <!-- Pixi.js v6 -->
-    <script src="https://cdn.jsdelivr.net/npm/pixi.js@6.5.10/dist/browser/pixi.min.js"></script>
-    <!-- pixi-live2d-display (Full build for both Cubism 2 and 4) -->
-    <script src="https://cdn.jsdelivr.net/npm/pixi-live2d-display@0.4.0/dist/index.min.js"></script>
+    <!-- Cubism 4 Core SDK (本地) -->
+    <script src="js/live2dcubismcore.min.js"></script>
+    <!-- Cubism 2 Core SDK (本地) -->
+    <script src="js/live2d.min.js"></script>
+    <!-- Pixi.js v6 (本地) -->
+    <script src="js/pixi.min.js"></script>
+    <!-- pixi-live2d-display (本地) -->
+    <script src="js/pixi-live2d-display.min.js"></script>
 
     <script>
         let app = null;
@@ -65,6 +65,38 @@
                 resizeTo: window,
                 antialias: true
             });
+
+            // Patch: 修复 Cubism 2 模型中 clipManager 为 null 导致 setupClip 崩溃的问题
+            // 某些 Cubism 2 模型（如 BanG Dream）使用了复杂的剪切蒙版，
+            // 但 live2d.min.js 的 clipManager 可能未被正确初始化。
+            try {
+                if (typeof Live2D !== 'undefined' && Live2D.getClippingProcess) {
+                    // 如果剪切功能被禁用或不支持，跳过即可
+                    console.error('[live2d] Cubism 2 clipping patch applied');
+                }
+                // 对 Live2DModelWebGL 的 draw 方法进行安全包装
+                if (typeof Live2DModelWebGL !== 'undefined') {
+                    var originalDraw = Live2DModelWebGL.prototype.draw;
+                    if (originalDraw) {
+                        Live2DModelWebGL.prototype.draw = function() {
+                            try {
+                                originalDraw.apply(this, arguments);
+                            } catch(e) {
+                                if (e.message && e.message.indexOf('setupClip') >= 0) {
+                                    // 静默忽略 setupClip 错误，模型仍然可以渲染（只是没有剪切蒙版效果）
+                                    console.error('[live2d] Clipping mask skipped for this model (setupClip error suppressed)');
+                                    // 只打印一次警告，之后不再拦截
+                                    Live2DModelWebGL.prototype.draw = originalDraw;
+                                } else {
+                                    throw e;
+                                }
+                            }
+                        };
+                    }
+                }
+            } catch(patchErr) {
+                console.error('[live2d] Patch error:', patchErr);
+            }
         }
 
         /**
@@ -119,9 +151,10 @@
                 console.log('[live2d] Model loaded: ' + url);
             } catch (error) {
                 loadEl.style.display = 'none';
-                errEl.textContent = '模型加载失败: ' + error.message;
+                errEl.innerHTML = '模型加载失败: ' + error.message + '<br><pre style="text-align:left;font-size:10px;margin-top:10px;overflow:auto;max-height:200px;">' + (error.stack || '') + '</pre>';
                 errEl.style.display = 'block';
-                console.error('[live2d] Load failed:', error);
+                console.error('[live2d] Load failed:', error.message);
+                console.error('[live2d] Stack:', error.stack);
             }
         }
 

@@ -1,6 +1,6 @@
 {
-    "character_id": 6,
-    "costume": 2354,
+    "character_id": 4,
+    "costume": 1953,
     "render_mode": "live2d",
     "live2d_model_path": "F:/模型文件/test"
 }

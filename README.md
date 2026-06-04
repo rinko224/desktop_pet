@@ -35,17 +35,24 @@ mvn package -DskipTests
 
 ### 2. 配置API密钥
 
-确保环境变量 `MiniMax_API` 已设置（或在 `java-backend/src/main/resources/application.properties` 中配置 `minimax.api-key`）。
+复制 `.env.example` 为 `.env` 并填入你的 API Key：
 
-Windows PowerShell:
-```powershell
-$env:MiniMax_API="your-api-key"
+```bash
+cp .env.example .env
 ```
 
-Windows CMD:
-```cmd
-set MiniMax_API=your-api-key
+编辑 `.env` 文件，填入对话模型和向量模型的配置（支持 MiniMax / 通义千问 / Kimi / DeepSeek / OpenAI 等）：
+
+```env
+LLM_API_KEY=your-api-key
+LLM_BASE_URL=https://api.minimaxi.com/v1
+LLM_MODEL=MiniMax-M2.7
+EMBEDDING_API_KEY=your-api-key
+EMBEDDING_BASE_URL=https://api.minimaxi.com/v1
+EMBEDDING_MODEL=embo-01
 ```
+
+> 详见 `.env.example` 中各厂商的配置示例。
 
 ### 3. 启动
 

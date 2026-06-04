@@ -112,13 +112,20 @@ public class MemoryRepository {
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
                 float[] storedEmbedding = bytesToFloats(rs.getBytes("embedding"));
-                double similarity = cosineSimilarity(queryEmbedding, storedEmbedding);
-                allMemories.add(new MemoryEntry(
-                        rs.getInt("id"),
-                        rs.getString("content"),
-                        similarity,
-                        rs.getString("created_at")
-                ));
+                try {
+                    double similarity = cosineSimilarity(queryEmbedding, storedEmbedding);
+                    allMemories.add(new MemoryEntry(
+                            rs.getInt("id"),
+                            rs.getString("content"),
+                            similarity,
+                            rs.getString("created_at")
+                    ));
+                } catch (IllegalArgumentException e) {
+                    // 向量维度不匹配，说明用户切换了 Embedding 模型
+                    System.err.println("[MemoryRepository] 检测到向量维度不匹配，正在自动清空旧的记忆表以适应新模型: " + e.getMessage());
+                    clearMemories();
+                    return List.of();
+                }
             }
         }
 
@@ -138,12 +145,32 @@ public class MemoryRepository {
              ResultSet rs = stmt.executeQuery(sql)) {
             while (rs.next()) {
                 float[] stored = bytesToFloats(rs.getBytes("embedding"));
-                if (cosineSimilarity(embedding, stored) >= threshold) {
-                    return true;
+                try {
+                    if (cosineSimilarity(embedding, stored) >= threshold) {
+                        return true;
+                    }
+                } catch (IllegalArgumentException e) {
+                    // 向量维度不匹配，说明用户切换了 Embedding 模型
+                    System.err.println("[MemoryRepository] 检测到向量维度不匹配，正在自动清空旧的记忆表以适应新模型: " + e.getMessage());
+                    clearMemories();
+                    return false;
                 }
             }
         }
         return false;
+    }
+
+    /**
+     * 清空记忆表（当切换 embedding 模型导致维度冲突时调用）
+     */
+    public void clearMemories() {
+        String sql = "DELETE FROM memories";
+        try (Statement stmt = connection.createStatement()) {
+            stmt.execute(sql);
+            System.out.println("[MemoryRepository] 已清空 memories 表 (因为模型维度冲突)");
+        } catch (SQLException e) {
+            System.err.println("[MemoryRepository] 清空 memories 表失败: " + e.getMessage());
+        }
     }
 
     /**

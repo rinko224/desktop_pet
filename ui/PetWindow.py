@@ -72,6 +72,8 @@ class PetWindow(QWidget):
         # 连接 Live2D 相关信号
         self.setting_page.live2dModelChanged.connect(self.on_live2d_model_changed)
         self.setting_page.renderModeChanged.connect(self.on_render_mode_changed)
+        # 连接 API 配置更新信号
+        self.setting_page.apiConfigChanged.connect(self.on_api_config_changed)
 
         self.chat_core: ChatCore = ChatCore()
         self.live_sd_manager: LiveSDManager = LiveSDManager()
@@ -313,6 +315,12 @@ class PetWindow(QWidget):
                 print("[warn] 尚未导入 Live2D 模型，请先导入")
         elif mode == RENDER_MODE_LIVESD:
             self._switch_to_livesd()
+
+    def on_api_config_changed(self):
+        """用户在设置页修改了 API 配置"""
+        print("[info] 收到 API 配置修改信号，准备重启 Java 后端...")
+        import main
+        main.restart_backend()
 
     # ========================
     # 通用交互

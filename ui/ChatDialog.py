@@ -207,11 +207,32 @@ class ChatDialog(QDialog):
 
         # ===== 数据初始化 =====
         self.chat_core = chat_core or ChatCore()
-        self.message_history = []
+        
+        # 共享 chat_core 中的聊天历史
+        if not hasattr(self.chat_core, "message_history"):
+            self.chat_core.message_history = []
+        self.message_history = self.chat_core.message_history
+        
         self.emotion = "neutral"
         self.user_avatar_path = "resource/display/ran.png"
         self.pet_avatar_path = "resource/display/ran.png"
         self.ai_label = None
+
+        # 恢复历史消息气泡
+        self._restore_history()
+
+        # 注册到 MCP 上下文，供 MCP 工具访问
+        try:
+            from core.mcp.context import AppContext
+            AppContext.set_chat_dialog(self)
+        except ImportError:
+            pass
+
+    def _restore_history(self):
+        for msg in self.message_history:
+            if msg["role"] in ["user", "assistant"]:
+                is_user = (msg["role"] == "user")
+                self.add_message(msg["content"], is_user=is_user)
 
     # ===== 工具栏占位槽函数 =====
     def on_emoji_clicked(self):
@@ -362,3 +383,13 @@ class ChatDialog(QDialog):
     def scroll_to_bottom(self):
         scrollbar = self.scroll_area.verticalScrollBar()
         scrollbar.setValue(scrollbar.maximum())
+
+    def closeEvent(self, event):
+        """关闭时从 MCP 上下文注销"""
+        try:
+            from core.mcp.context import AppContext
+            AppContext.set_chat_dialog(None)
+        except ImportError:
+            pass
+        super().closeEvent(event)
+

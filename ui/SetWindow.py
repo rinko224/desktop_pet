@@ -1,6 +1,6 @@
 from PySide2.QtWidgets import (
     QWidget, QFileDialog, QVBoxLayout, QHBoxLayout,
-    QFormLayout, QScrollArea, QSizePolicy, QMessageBox
+    QFormLayout, QScrollArea, QSizePolicy, QMessageBox, QLineEdit
 )
 from PySide2.QtGui import QIcon
 from PySide2.QtCore import Qt, Signal
@@ -8,9 +8,10 @@ from qfluentwidgets import (
     PushButton, PrimaryPushButton, ComboBox,
     RadioButton, Slider, CardWidget,
     SubtitleLabel, StrongBodyLabel, BodyLabel,
-    SmoothScrollArea
+    SmoothScrollArea, LineEdit, CheckBox, InfoBar, InfoBarPosition
 )
 from core.config import config
+from core.util.env_manager import read_env, write_env
 
 
 class SetWindow(QWidget):
@@ -24,6 +25,9 @@ class SetWindow(QWidget):
     # Live2D 相关信号
     live2dModelChanged = Signal(str)   # 用户导入了新的 Live2D 模型目录
     renderModeChanged = Signal(str)    # 用户切换了渲染模式 ("livesd" / "live2d")
+    
+    # API 配置更新信号
+    apiConfigChanged = Signal()
 
     # 模式: 0=手动选择, 1=指定角色随机衣服, 2=全部随机
     MODE_MANUAL = 0
@@ -100,8 +104,10 @@ class SetWindow(QWidget):
         ops_layout.setSpacing(12)
         ops_layout.setContentsMargins(16, 16, 16, 16)
 
-        self.api_setting = PushButton("输入 Deepseek API")
+        self.api_setting = PushButton("大模型API设置")
+        self.api_setting.clicked.connect(self._open_api_config)
         self.character_setting = PushButton("导入人设文件")
+        
         ops_layout.addWidget(self.api_setting)
         ops_layout.addWidget(self.character_setting)
         layout.addWidget(card_ops)
@@ -358,3 +364,8 @@ class SetWindow(QWidget):
 
         # 发送信号
         self.live2dModelChanged.emit(folder)
+
+    def _open_api_config(self):
+        from ui.ApiConfigWindow import ApiConfigWindow
+        self.api_window = ApiConfigWindow()
+        self.api_window.show()
