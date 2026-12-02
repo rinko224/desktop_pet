@@ -7,3 +7,4 @@ MCP 工具模块自动导入
 
 from core.mcp.tools import live2d_tools  # noqa: F401
 from core.mcp.tools import ui_tools      # noqa: F401
+from core.mcp.tools import system_tools  # noqa: F401

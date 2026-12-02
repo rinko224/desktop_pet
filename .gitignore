@@ -22,3 +22,13 @@ replay_pid*.log
 jar_contents.txt
 models/
 .locks/
+app.log
+DesktopPet.exe
+forai/*MinerU*
+
+# Malleable Host (Track B)
+malleable_host/.venv/
+malleable_host/data/*.db*
+malleable_host/web/node_modules/
+malleable_host/web/dist/
+.pytest_cache/

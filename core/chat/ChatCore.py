@@ -2,6 +2,7 @@ import json
 import uuid
 import requests
 from core.util.load_persona import load_persona
+from core.config import config
 
 BACKEND_URL = "http://127.0.0.1:8080"
 
@@ -14,10 +15,11 @@ class ChatCore:
 
     def get_response_sync(self, message_history):
         url = f"{BACKEND_URL}/api/chat"
-        persona = load_persona("ran")
+        persona_key = config.user_config.get("persona", "ran")
+        persona = load_persona(persona_key)
         payload = {
             "messageHistory": message_history,
-            "personaName": persona.get("name", "ran") if isinstance(persona, dict) else "ran",
+            "personaName": persona.get("name", persona_key) if isinstance(persona, dict) else persona_key,
             "sessionId": self.session_id
         }
 

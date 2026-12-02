@@ -1,6 +1,7 @@
 {
-    "character_id": 4,
-    "costume": 1953,
+    "character_id": 17,
+    "costume": 688,
     "render_mode": "live2d",
-    "live2d_model_path": "F:/模型文件/test"
+    "live2d_model_path": "F:/模型文件/test",
+    "scale": 96
 }

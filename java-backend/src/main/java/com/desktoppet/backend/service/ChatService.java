@@ -208,6 +208,11 @@ public class ChatService {
 
         HttpResponse<java.io.InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
 
+        if (response.statusCode() != 200) {
+            String errBody = new String(response.body().readAllBytes(), StandardCharsets.UTF_8);
+            throw new RuntimeException("LLM API 请求失败 (HTTP " + response.statusCode() + "): " + errBody);
+        }
+
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
             StringBuilder fullResponse = new StringBuilder();
@@ -219,16 +224,7 @@ public class ChatService {
                         break;
                     }
                     JsonNode node = objectMapper.readTree(data);
-                    JsonNode choices = node.get("choices");
-                    if (choices != null && choices.isArray() && choices.size() > 0) {
-                        JsonNode delta = choices.get(0).get("delta");
-                        if (delta != null && delta.has("content")) {
-                            String content = delta.get("content").asText();
-                            if (content != null) {
-                                fullResponse.append(content);
-                            }
-                        }
-                    }
+                    appendDeltaContent(node, fullResponse);
                 }
             }
             String raw = THINK_PATTERN.matcher(fullResponse.toString()).replaceAll("").trim();
@@ -412,6 +408,11 @@ public class ChatService {
 
         HttpResponse<java.io.InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
 
+        if (response.statusCode() != 200) {
+            String errBody = new String(response.body().readAllBytes(), StandardCharsets.UTF_8);
+            throw new RuntimeException("LLM API 请求失败 (HTTP " + response.statusCode() + "): " + errBody);
+        }
+
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
             StringBuilder fullResponse = new StringBuilder();
@@ -423,16 +424,7 @@ public class ChatService {
                         break;
                     }
                     JsonNode node = objectMapper.readTree(data);
-                    JsonNode choices = node.get("choices");
-                    if (choices != null && choices.isArray() && choices.size() > 0) {
-                        JsonNode delta = choices.get(0).get("delta");
-                        if (delta != null && delta.has("content")) {
-                            String content = delta.get("content").asText();
-                            if (content != null) {
-                                fullResponse.append(content);
-                            }
-                        }
-                    }
+                    appendDeltaContent(node, fullResponse);
                 }
             }
             return processResponse(fullResponse);
@@ -450,8 +442,16 @@ public class ChatService {
     }
 
     public void streamChat(List<Map<String, String>> messageHistory, String personaName, SseEmitter emitter) {
+        streamChatWithMemory(messageHistory, personaName, List.of(), emitter, null);
+    }
+
+    public void streamChatWithMemory(List<Map<String, String>> messageHistory,
+                                     String personaName,
+                                     List<String> relevantMemories,
+                                     SseEmitter emitter,
+                                     java.util.function.Consumer<String> onComplete) {
         try {
-            Map<String, String> result = chat(messageHistory, personaName);
+            Map<String, String> result = chatWithMemory(messageHistory, personaName, relevantMemories);
             String responseText = result.get("response");
             String emotion = result.get("emotion");
 
@@ -465,6 +465,9 @@ public class ChatService {
             emitter.send(emotionSse);
             emitter.complete();
 
+            if (onComplete != null) {
+                onComplete.accept(responseText);
+            }
         } catch (Exception e) {
             emitter.completeWithError(e);
         }
@@ -503,6 +506,17 @@ public class ChatService {
             return "";
         } catch (Exception e) {
             return "";
+        }
+    }
+
+    private void appendDeltaContent(JsonNode node, StringBuilder fullResponse) {
+        JsonNode choices = node.get("choices");
+        if (choices == null || !choices.isArray() || choices.isEmpty()) {
+            return;
+        }
+        JsonNode delta = choices.get(0).get("delta");
+        if (delta != null && delta.hasNonNull("content")) {
+            fullResponse.append(delta.get("content").asText());
         }
     }
 

@@ -1,10 +1,10 @@
 from PySide2.QtWidgets import (
     QWidget, QLabel, QStackedWidget, QSizePolicy, QInputDialog,
-    QVBoxLayout, QApplication
+    QVBoxLayout, QApplication, QSystemTrayIcon, QMenu, QAction
 )
 from PySide2.QtUiTools import QUiLoader
 from PySide2.QtCore import QFile, Qt, QThread, Signal, QUrl, QEvent
-from PySide2.QtGui import QPixmap, QColor
+from PySide2.QtGui import QPixmap, QColor, QIcon
 from qfluentwidgets import RoundMenu, Action, FluentIcon
 from ui.SetWindow import SetWindow
 from core.chat.ChatCore import ChatCore
@@ -13,6 +13,7 @@ from core.LiveSD.Live import LiveSDManager
 from core.Live2D.Live2DManager import Live2DManager
 from core.util.picture_deal import pil_to_pixmap
 from core.config import config
+from core.backend_manager import restart_backend
 from pathlib import Path
 import os
 
@@ -72,15 +73,21 @@ class PetWindow(QWidget):
         # 连接 Live2D 相关信号
         self.setting_page.live2dModelChanged.connect(self.on_live2d_model_changed)
         self.setting_page.renderModeChanged.connect(self.on_render_mode_changed)
-        # 连接 API 配置更新信号
+        # 连接 API 配置更新信号、人设切换信号与调试日志开关信号
         self.setting_page.apiConfigChanged.connect(self.on_api_config_changed)
+        self.setting_page.personaChanged.connect(self.on_persona_changed)
+        self.setting_page.debugLogToggled.connect(self.set_debug_log_visible)
 
         self.chat_core: ChatCore = ChatCore()
+        self.chat_dialog: ChatDialog = None
+        self.log_window = None
+        self._debug_log_visible: bool = False
         self.live_sd_manager: LiveSDManager = LiveSDManager()
         self.live2d_manager: Live2DManager = Live2DManager()
 
-        self.character_id: int = config.user_config["character_id"]
-        self.current_costume_id: int = config.user_config["costume"]
+        self.character_id: int = config.user_config.get("character_id", 1)
+        self.current_costume_id: int = config.user_config.get("costume", 0)
+        self.scale_value: int = int(config.user_config.get("scale", 100))
         self.picture: QPixmap = None
         self._is_loading: bool = False  # 图片加载标志位
 
@@ -91,19 +98,26 @@ class PetWindow(QWidget):
         self._live2d_ready = False  # WebEngine 页面是否加载完成
 
         self.init_window()
+        self._init_tray()
 
         # 根据保存的渲染模式初始化
         if self._render_mode == RENDER_MODE_LIVE2D and self._live2d_model_path:
             self._init_live2d_view()
             self.Petlabel.hide()
             self._switch_to_live2d(self._live2d_model_path)
+            if self.scale_value != 100:
+                self.update_size(self.scale_value)
         else:
             self._render_mode = RENDER_MODE_LIVESD
             self.init_picture()
+            if self.picture and self.scale_value != 100:
+                self.update_size(self.scale_value)
 
         # 退出时保存缓存并清理
         QApplication.instance().aboutToQuit.connect(self.save_cache)
         QApplication.instance().aboutToQuit.connect(self.live2d_manager.stop)
+        QApplication.instance().aboutToQuit.connect(self._cleanup_tray)
+        QApplication.instance().aboutToQuit.connect(self._cleanup_log_window)
         
 
     def init_window(self):
@@ -181,10 +195,62 @@ class PetWindow(QWidget):
         config.user_config["costume"] = self.current_costume_id
         config.user_config["render_mode"] = self._render_mode
         config.user_config["live2d_model_path"] = self._live2d_model_path
+        config.user_config["scale"] = self.scale_value
         with open("resource/config/user.json", "w", encoding="utf-8") as f:
             import json
             json.dump(config.user_config, f, ensure_ascii=False, indent=4)
         print("[info] 已保存用户配置")
+
+    def _init_tray(self):
+        """初始化系统托盘图标与菜单"""
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            self.tray_icon = None
+            return
+        self.tray_icon = QSystemTrayIcon(QIcon("resource/display/ran.ico"), self)
+        self.tray_icon.setToolTip("Desktop Pet 桌宠")
+
+        tray_menu = QMenu()
+        act_toggle = QAction("显示/隐藏桌宠", self)
+        act_chat = QAction("打开聊天", self)
+        act_settings = QAction("桌宠设置", self)
+        self.act_debug_log = QAction("调试开关（后端日志）", self)
+        self.act_debug_log.setCheckable(True)
+        act_quit = QAction("退出", self)
+
+        act_toggle.triggered.connect(self.toggle_pet_visibility)
+        act_chat.triggered.connect(self.open_chat)
+        act_settings.triggered.connect(self.open_settings)
+        self.act_debug_log.triggered.connect(self.set_debug_log_visible)
+        act_quit.triggered.connect(QApplication.quit)
+
+        tray_menu.addAction(act_toggle)
+        tray_menu.addAction(act_chat)
+        tray_menu.addAction(act_settings)
+        tray_menu.addAction(self.act_debug_log)
+        tray_menu.addSeparator()
+        tray_menu.addAction(act_quit)
+
+        self.tray_icon.setContextMenu(tray_menu)
+        self.tray_icon.activated.connect(self._on_tray_activated)
+        self.tray_icon.show()
+
+    def _cleanup_tray(self):
+        if getattr(self, "tray_icon", None):
+            self.tray_icon.hide()
+
+    def _on_tray_activated(self, reason):
+        if reason in (QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick):
+            if self.isHidden():
+                self.show()
+            self.raise_()
+            self.activateWindow()
+
+    def toggle_pet_visibility(self):
+        if self.isVisible():
+            self.hide()
+        else:
+            self.show()
+            self.raise_()
 
     # ========================
     # Live2D 模式
@@ -319,8 +385,12 @@ class PetWindow(QWidget):
     def on_api_config_changed(self):
         """用户在设置页修改了 API 配置"""
         print("[info] 收到 API 配置修改信号，准备重启 Java 后端...")
-        import main
-        main.restart_backend()
+        restart_backend()
+
+    def on_persona_changed(self, persona_name: str):
+        """用户在设置页切换或导入了新人设"""
+        if self.chat_dialog is not None:
+            self.chat_dialog.refresh_persona_header()
 
     # ========================
     # 通用交互
@@ -330,6 +400,11 @@ class PetWindow(QWidget):
         self.setting_page.resize(500, 600)
         self.setting_page.show()
         self.setting_page.raise_()
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.open_chat()
+            event.accept()
 
     def mousePressEvent(self, event):
         if event.button() == Qt.LeftButton:
@@ -347,16 +422,23 @@ class PetWindow(QWidget):
 
         settings_action = Action(FluentIcon.SETTING, "设置", self)
         chat_action = Action(FluentIcon.CHAT, "聊天", self)
+        debug_text = "关闭调试日志" if self._debug_log_visible else "开启调试日志"
+        debug_action = Action(FluentIcon.COMMAND_PROMPT, debug_text, self)
+        hide_action = Action(FluentIcon.HIDE, "隐藏到托盘", self)
         exit_action = Action(FluentIcon.CLOSE, "退出", self)
 
         menu.addAction(settings_action)
         menu.addAction(chat_action)
+        menu.addAction(debug_action)
+        menu.addAction(hide_action)
         menu.addSeparator()
         menu.addAction(exit_action)
 
         # 连接信号
         settings_action.triggered.connect(self.open_settings)
         chat_action.triggered.connect(self.open_chat)
+        debug_action.triggered.connect(self.toggle_debug_log)
+        hide_action.triggered.connect(self.hide)
         exit_action.triggered.connect(QApplication.quit)
 
         menu.exec_(event.globalPos())
@@ -386,10 +468,59 @@ class PetWindow(QWidget):
         return super().eventFilter(obj, event)
 
     def open_chat(self):
+        if self.chat_dialog is not None and self.chat_dialog.isVisible():
+            self.chat_dialog.set_debug_log_active(self._debug_log_visible)
+            self.chat_dialog.showNormal()
+            self.chat_dialog.raise_()
+            self.chat_dialog.activateWindow()
+            return
         self.chat_dialog = ChatDialog(self.chat_core)
+        self.chat_dialog.debugLogToggleRequested.connect(self.toggle_debug_log)
+        self.chat_dialog.set_debug_log_active(self._debug_log_visible)
         if CACHE_PATH.exists():
             self.chat_dialog.pet_avatar_path = str(CACHE_PATH)
         self.chat_dialog.show()
+        self.chat_dialog.raise_()
+        self.chat_dialog.activateWindow()
+
+    def toggle_debug_log(self):
+        """切换后端调试日志窗口的开启与关闭"""
+        self.set_debug_log_visible(not self._debug_log_visible)
+
+    def set_debug_log_visible(self, visible: bool):
+        """打开或关闭后端调试日志窗口并同步所有开关状态"""
+        visible = bool(visible)
+        if visible:
+            if self.log_window is None:
+                from ui.BackendLogWindow import BackendLogWindow
+                self.log_window = BackendLogWindow()
+                self.log_window.visibilityChanged.connect(self._on_debug_log_visibility_changed)
+            self.log_window.showNormal()
+            self.log_window.show()
+            self.log_window.raise_()
+            self.log_window.activateWindow()
+        else:
+            if self.log_window is not None and self.log_window.isVisible():
+                self.log_window.close()
+        self._sync_debug_switch_state(visible)
+
+    def _on_debug_log_visibility_changed(self, visible: bool):
+        self._sync_debug_switch_state(visible)
+
+    def _sync_debug_switch_state(self, visible: bool):
+        self._debug_log_visible = bool(visible)
+        self.setting_page.set_debug_log_checked(self._debug_log_visible)
+        if getattr(self, "act_debug_log", None) is not None:
+            self.act_debug_log.blockSignals(True)
+            self.act_debug_log.setChecked(self._debug_log_visible)
+            self.act_debug_log.blockSignals(False)
+        if self.chat_dialog is not None:
+            self.chat_dialog.set_debug_log_active(self._debug_log_visible)
+
+    def _cleanup_log_window(self):
+        if self.log_window is not None:
+            self.log_window.stop_watching(wait_workers=True)
+            self.log_window.close()
 
     def update_picture(self, costume_id):
         self.current_costume_id = costume_id
@@ -397,6 +528,7 @@ class PetWindow(QWidget):
         self._start_load_image(costume_id=costume_id)
 
     def update_size(self, value):
+        self.scale_value = int(value)
         ratio = value / 100.0
 
         if self._render_mode == RENDER_MODE_LIVE2D and self._web_view:
@@ -410,7 +542,9 @@ class PetWindow(QWidget):
             if self._live2d_ready:
                 self._web_view.page().runJavaScript("fitModel();")
         else:
-            # LiveSD 模式：原有逻辑
+            # LiveSD 模式：避免图片尚未加载完成时空指针异常
+            if self.picture is None or self.picture.isNull():
+                return
             new_picture = self.picture.scaled(
                 self.picture.size() * ratio,
                 Qt.KeepAspectRatio,

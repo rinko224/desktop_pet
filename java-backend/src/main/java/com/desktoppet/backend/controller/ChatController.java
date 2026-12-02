@@ -31,8 +31,8 @@ public class ChatController {
             // 1. 获取用户最新消息
             String latestUserMessage = getLatestUserMessage(request.getMessageHistory());
 
-            // 2. 检索相关记忆
-            List<String> memories = memoryService.retrieveRelevantMemories(latestUserMessage);
+            // 2. 检索相关记忆（结合多轮上下文）
+            List<String> memories = memoryService.retrieveRelevantMemories(request.getMessageHistory());
 
             // 3. 带记忆的对话
             Map<String, String> result = chatService.chatWithMemory(
@@ -60,7 +60,23 @@ public class ChatController {
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter streamChat(@RequestBody ChatRequest request) {
         SseEmitter emitter = new SseEmitter(300_000L); // 5分钟超时
-        chatService.streamChat(request.getMessageHistory(), request.getPersonaName(), emitter);
+        String latestUserMessage = getLatestUserMessage(request.getMessageHistory());
+        List<String> memories = memoryService.retrieveRelevantMemories(request.getMessageHistory());
+        String sessionId = request.getSessionId() != null
+                ? request.getSessionId()
+                : UUID.randomUUID().toString();
+
+        chatService.streamChatWithMemory(
+                request.getMessageHistory(),
+                request.getPersonaName(),
+                memories,
+                emitter,
+                assistantReply -> {
+                    memoryService.saveChatMessage(sessionId, "user", latestUserMessage);
+                    memoryService.saveChatMessage(sessionId, "assistant", assistantReply);
+                    memoryService.checkAndExtractMemories(sessionId);
+                }
+        );
         return emitter;
     }
 
